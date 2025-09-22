@@ -1,33 +1,65 @@
 // server.js
 import express from "express";
 import cors from "cors";
+import dotenv from "dotenv";
+import OpenAI from "openai";
+
+dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 10000;
 
-// Middleware
-app.use(cors()); // allow requests from your React app
-app.use(express.json()); // parse JSON request bodies
+app.use(cors());
+app.use(express.json());
 
-// Chat route
-app.post("/chat", (req, res) => {
-  const userMsg = req.body.message;
-  console.log("User said:", userMsg);
-
-  // simple bot logic for now
-  let reply = "I'm not sure what you mean.";
-  if (userMsg) {
-    reply = `You said: "${userMsg}". This is Zeud replying 🚀`;
-  }
-
-  res.json({ reply });
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY,
 });
 
-// Default route (to test server is alive)
-app.get("/", (req, res) => {
-  res.send("Zeud Chatbot backend is running.");
+// In-memory session storage (for demo; reset on server restart)
+const sessions = {};
+
+app.post("/chat", async (req, res) => {
+  try {
+    const { sessionId, message } = req.body;
+
+    if (!sessionId || !message) {
+      return res.status(400).json({ reply: "Missing sessionId or message." });
+    }
+
+    // Initialize session if not exists
+    if (!sessions[sessionId]) {
+      sessions[sessionId] = [
+        {
+          role: "system",
+          content:
+            "You are Zeud, a friendly, helpful, and witty AI chatbot. Answer questions clearly and politely. Engage in casual conversation, provide advice, and explain concepts when needed.",
+        },
+      ];
+    }
+
+    // Add user message to session
+    sessions[sessionId].push({ role: "user", content: message });
+
+    // Call OpenAI API with session messages
+    const response = await openai.chat.completions.create({
+      model: "gpt-4-turbo",
+      messages: sessions[sessionId],
+      temperature: 0.7, // adjust for creativity
+    });
+
+    const reply = response.choices[0].message.content;
+
+    // Add bot reply to session
+    sessions[sessionId].push({ role: "assistant", content: reply });
+
+    res.json({ reply });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ reply: "⚠️ Error calling OpenAI API" });
+  }
 });
 
 app.listen(PORT, () => {
-  console.log(`✅ Server running on port ${PORT}`);
+  console.log(`Server running on port ${PORT}`);
 });
